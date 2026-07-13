@@ -1,0 +1,65 @@
+---
+title: "Missing Dependencies in useEffect"
+hook: useEffect
+severity: critical
+tags: [deps, eslint, stale-data]
+---
+
+## The Anti-Pattern
+
+<CodeBlock
+  bad
+  title="Fetching with missing dependencies"
+  code={`function UserProfile({ userId }) {
+  const [user, setUser] = useState(null)
+
+  useEffect(() => {
+    fetch(\`/api/users/\${userId}\`)
+      .then(res => res.json())
+      .then(setUser)
+  }, []) // Missing userId!
+
+  return <div>{user?.name}</div>
+}`}
+/>
+
+## Why It Breaks
+
+The effect only runs once on mount. When `userId` changes (e.g., navigating to a different profile), the effect doesn't re-run because `userId` isn't in the dependency array.
+
+The user sees stale data from the previous `userId` until they manually refresh.
+
+## The Fix
+
+<CodeBlock
+  good
+  title="Include all dependencies"
+  code={`function UserProfile({ userId }) {
+  const [user, setUser] = useState(null)
+
+  useEffect(() => {
+    fetch(\`/api/users/\${userId}\`)
+      .then(res => res.json())
+      .then(setUser)
+  }, [userId]) // Re-fetch when userId changes
+
+  return <div>{user?.name}</div>
+}`}
+/>
+
+## The Linting Rule
+
+The `react-hooks/exhaustive-deps` ESLint rule catches this. Don't suppress it with `// eslint-disable-next-line` — it's usually right.
+
+<CodeBlock
+  title=".eslintrc.json"
+  code={`{
+  "rules": {
+    "react-hooks/exhaustive-deps": "warn"
+  }
+}`}
+/>
+
+## Key Takeaway
+
+If your effect uses a value from the component scope, it must be in the dependency array. The ESLint rule exists for a reason.

@@ -1,0 +1,55 @@
+---
+title: "Object Reference Equality Trap"
+hook: useState
+severity: medium
+tags: [reference, re-render, immutability]
+---
+
+## The Anti-Pattern
+
+<CodeBlock
+  bad
+  title="Mutating state directly"
+  code={`function UserForm() {
+  const [user, setUser] = useState({ name: '', email: '' })
+
+  const handleNameChange = (e) => {
+    // Direct mutation — same object reference!
+    user.name = e.target.value
+    setUser(user) // React skips re-render (same reference)
+  }
+
+  return (
+    <input value={user.name} onChange={handleNameChange} />
+  )
+}`}
+/>
+
+## Why It Breaks
+
+React uses `Object.is()` to compare state. If you mutate the object directly and pass the same reference, React sees no change and skips the re-render.
+
+The input appears frozen — typing does nothing.
+
+## The Fix
+
+<CodeBlock
+  good
+  title="Create a new object reference"
+  code={`function UserForm() {
+  const [user, setUser] = useState({ name: '', email: '' })
+
+  const handleNameChange = (e) => {
+    // Spread creates a NEW object reference
+    setUser({ ...user, name: e.target.value })
+  }
+
+  return (
+    <input value={user.name} onChange={handleNameChange} />
+  )
+}`}
+/>
+
+## Key Takeaway
+
+State must be immutable. Always create new references for objects and arrays — never mutate existing state.

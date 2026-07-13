@@ -1,0 +1,79 @@
+---
+title: "Stale Closure in useEffect"
+hook: useEffect
+severity: high
+tags: [closure, async, cleanup]
+---
+
+## The Anti-Pattern
+
+<CodeBlock
+  bad
+  title="Counting with a stale closure"
+  code={`function Counter() {
+  const [count, setCount] = useState(0)
+
+  useEffect(() => {
+    const interval = setInterval(() => {
+      // Always logs 0 — count is captured from the first render
+      console.log('Count:', count)
+      setCount(count + 1) // Always sets to 1
+    }, 1000)
+
+    return () => clearInterval(interval)
+  }, []) // Empty deps = captures initial count only
+
+  return <div>{count}</div>
+}`}
+/>
+
+## Why It Breaks
+
+When you use `[]` as the dependency array, the effect captures the value of `count` from the first render. Every subsequent render creates a new effect closure, but the effect only runs once — so `count` is always `0` inside the interval callback.
+
+This is a **stale closure**: the function "closes over" a stale value.
+
+## The Fix
+
+<CodeBlock
+  good
+  title="Use the functional updater form"
+  code={`function Counter() {
+  const [count, setCount] = useState(0)
+
+  useEffect(() => {
+    const interval = setInterval(() => {
+      // Functional updater reads the latest state
+      setCount(prev => prev + 1)
+    }, 1000)
+
+    return () => clearInterval(interval)
+  }, [])
+
+  return <div>{count}</div>
+}`}
+/>
+
+## Alternative Fix: Include Dependencies
+
+<CodeBlock
+  good
+  title="Add count to the dependency array"
+  code={`function Counter() {
+  const [count, setCount] = useState(0)
+
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setCount(count + 1)
+    }, 1000)
+
+    return () => clearInterval(interval)
+  }, [count]) // Re-run when count changes
+
+  return <div>{count}</div>
+}`}
+/>
+
+## Key Takeaway
+
+When an effect uses state or props, either include them in the dependency array or use a functional updater to avoid stale closures.
