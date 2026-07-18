@@ -1,0 +1,58 @@
+---
+title: "Derived State Computed in an Effect"
+hook: useEffect
+severity: medium
+tags: [derived-state, unnecessary-effect, useMemo, extra-render]
+---
+
+## The Anti-Pattern
+
+<CodeBlock
+  bad
+  title="Using useEffect + useState to compute derived values"
+  code={`function Invoice({ items }: { items: Item[] }) {
+  const [total, setTotal] = useState(0)
+
+  useEffect(() => {
+    setTotal(items.reduce((sum, i) => sum + i.price, 0))
+  }, [items])
+
+  return <div>Total: \${total}</div>
+}`}
+/>
+
+## Why It Breaks
+
+The first render shows `$0` — the initial state. Then the effect fires, updates `total`, and triggers a second render. The UI is **always one frame behind**, and every change to `items` causes two renders instead of one.
+
+With multiple derived values, this spirals into cascading effects — each derivation triggers another effect, causing exponential re-renders.
+
+## The Fix
+
+<CodeBlock
+  good
+  title="Compute derived values during render — no effect needed"
+  code={`function Invoice({ items }: { items: Item[] }) {
+  // Computed synchronously during render — always in sync
+  const total = items.reduce((sum, i) => sum + i.price, 0)
+
+  return <div>Total: \${total}</div>
+}`}
+/>
+
+<CodeBlock
+  good
+  title="For expensive computations, use useMemo"
+  code={`function AnalyticsPanel({ logs }: { logs: LogEntry[] }) {
+  const metrics = useMemo(
+    () => computeExpensiveMetrics(logs),
+    [logs]
+  )
+
+  return <Chart data={metrics} />
+}`}
+/>
+
+## Key Takeaway
+
+If a value can be computed from existing state or props during render, do it there. Only reach for `useEffect` + `useState` when you truly need to synchronize with an external system — not for derived data.

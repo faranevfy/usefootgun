@@ -1,0 +1,92 @@
+---
+title: "Third-Party Library Instance Leaks"
+hook: useEffect
+severity: critical
+tags: [third-party, chartjs, mapbox, d3, webgl-leak, memory-leak]
+---
+
+## The Anti-Pattern
+
+<CodeBlock
+  bad
+  title="Creating a new library instance on every data change without destroying the old one"
+  code={`function SalesChart({ data }: { data: DataPoint[] }) {
+  const containerRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    // New chart instance created every time data changes!
+    const chart = new Chart(containerRef.current!, {
+      type: 'line',
+      data: toChartData(data),
+    })
+    // Old chart instance never destroyed — DOM nodes pile up
+  }, [data])
+
+  return <div ref={containerRef} />
+}`}
+/>
+
+## Why It Breaks
+
+Every time `data` changes, a **new** chart/map/widget instance is created, but the old one is never destroyed. The previous instance's DOM nodes, event listeners, and canvas elements remain in memory.
+
+With WebGL-based libraries (Mapbox, Deck.gl), this is catastrophic — browsers have a hard limit of **8–16 WebGL contexts**. Exceeding it produces a white screen with no recovery except a full page reload.
+
+With charting libraries (Chart.js, D3), old event handlers keep firing on destroyed DOM, and memory grows linearly with every data update.
+
+## The Fix
+
+<CodeBlock
+  good
+  title="Create once, update with mutations"
+  code={`function SalesChart({ data }: { data: DataPoint[] }) {
+  const containerRef = useRef<HTMLDivElement>(null)
+  const chartRef = useRef<Chart | null>(null)
+
+  // Create instance once on mount
+  useEffect(() => {
+    chartRef.current = new Chart(containerRef.current!, {
+      type: 'line',
+      data: toChartData(data),
+    })
+    return () => chartRef.current?.destroy()
+  }, []) // Mount only
+
+  // Update data separately — mutate, don't recreate
+  useEffect(() => {
+    if (!chartRef.current) return
+    chartRef.current.data = toChartData(data)
+    chartRef.current.update()
+  }, [data])
+
+  return <div ref={containerRef} />
+}`}
+/>
+
+<CodeBlock
+  good
+  title="Mapbox: same pattern — init once, flyTo for updates"
+  code={`function MapView({ center }: { center: LngLat }) {
+  const containerRef = useRef<HTMLDivElement>(null)
+  const mapRef = useRef<mapboxgl.Map | null>(null)
+
+  useEffect(() => {
+    mapRef.current = new mapboxgl.Map({
+      container: containerRef.current!,
+      center: [center.lng, center.lat],
+      zoom: 12,
+    })
+    return () => mapRef.current?.remove()
+  }, []) // Init once
+
+  useEffect(() => {
+    mapRef.current?.flyTo({ center: [center.lng, center.lat] })
+  }, [center])
+
+  return <div ref={containerRef} style={{ height: '100vh' }} />
+}`}
+/>
+
+## Key Takeaway
+
+For third-party libraries that own DOM and WebGL contexts, **create once, update with mutations**. Use the cleanup function to destroy the instance. Never recreate expensive library instances in effects that re-run on data changes.

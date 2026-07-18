@@ -1,0 +1,77 @@
+---
+title: "Missing Cleanup — Memory Leaks & Zombie Listeners"
+hook: useEffect
+severity: critical
+tags: [cleanup, memory-leak, event-listener, subscription, unmount]
+---
+
+## The Anti-Pattern
+
+<CodeBlock
+  bad
+  title="Event listener added without cleanup"
+  code={`function MouseTracker() {
+  const [pos, setPos] = useState({ x: 0, y: 0 })
+
+  useEffect(() => {
+    window.addEventListener('mousemove', (e) => {
+      setPos({ x: e.clientX, y: e.clientY })
+    })
+    // No cleanup! Listener persists after unmount.
+  }, [])
+
+  return <div>{pos.x}, {pos.y}</div>
+}`}
+/>
+
+## Why It Breaks
+
+Every mount adds a new event listener, but none are ever removed. In an SPA where components mount and unmount repeatedly (route changes, conditional rendering, Strict Mode remounts), listeners stack up.
+
+The result: **N callbacks fire per mouse move instead of 1**, and `setState` gets called on unmounted components. The React warning _"Can't perform a React state update on an unmounted component"_ is a symptom of this exact bug.
+
+Same problem applies to `setInterval`, `WebSocket` connections, RxJS subscriptions, and `IntersectionObserver`.
+
+## The Fix
+
+<CodeBlock
+  good
+  title="Always return a cleanup function"
+  code={`function MouseTracker() {
+  const [pos, setPos] = useState({ x: 0, y: 0 })
+
+  useEffect(() => {
+    const handleMove = (e: MouseEvent) => {
+      setPos({ x: e.clientX, y: e.clientY })
+    }
+
+    window.addEventListener('mousemove', handleMove)
+    return () => window.removeEventListener('mousemove', handleMove)
+  }, [])
+
+  return <div>{pos.x}, {pos.y}</div>
+}`}
+/>
+
+<CodeBlock
+  good
+  title="Same pattern for timers and WebSockets"
+  code={`function LiveFeed({ symbol }: { symbol: string }) {
+  useEffect(() => {
+    const ws = new WebSocket(\`wss://example.com/\${symbol}\`)
+    ws.onmessage = (e) => console.log(e.data)
+    return () => ws.close()
+  }, [symbol])
+}
+
+function PollingComponent() {
+  useEffect(() => {
+    const id = setInterval(() => fetchStatus(), 5000)
+    return () => clearInterval(id)
+  }, [])
+}`}
+/>
+
+## Key Takeaway
+
+Every subscription, listener, timer, or connection you create in an effect must be torn down in its cleanup function. If you `addEventListener`, you `removeEventListener`. If you `new WebSocket`, you `.close()`.

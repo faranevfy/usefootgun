@@ -1,0 +1,95 @@
+---
+title: "Race Condition in Fetch Effects"
+hook: useEffect
+severity: critical
+tags: [fetch, race-condition, async, cleanup, abort-controller]
+---
+
+## The Anti-Pattern
+
+<CodeBlock
+  bad
+  title="Fetching without cancellation — stale response wins"
+  code={`function SearchResults({ query }: { query: string }) {
+  const [results, setResults] = useState([])
+
+  useEffect(() => {
+    fetch(\`/api/search?q=\${query}\`)
+      .then(res => res.json())
+      .then(setResults)
+  }, [query])
+
+  return (
+    <ul>
+      {results.map(r => <li key={r.id}>{r.title}</li>)}
+    </ul>
+  )
+}`}
+/>
+
+## Why It Breaks
+
+When `query` changes rapidly (think search-as-you-type), multiple requests fire in sequence. Network timing is unpredictable — the response for `"re"` can arrive *after* the response for `"react"`, overwriting the correct data with stale results.
+
+There's no mechanism to cancel the in-flight request when the dependency changes.
+
+## The Fix
+
+<CodeBlock
+  good
+  title="Use AbortController to cancel stale requests"
+  code={`function SearchResults({ query }: { query: string }) {
+  const [results, setResults] = useState([])
+
+  useEffect(() => {
+    const controller = new AbortController()
+
+    fetch(\`/api/search?q=\${query}\`, { signal: controller.signal })
+      .then(res => res.json())
+      .then(setResults)
+      .catch(err => {
+        if (err.name !== 'AbortError') throw err
+      })
+
+    return () => controller.abort()
+  }, [query])
+
+  return (
+    <ul>
+      {results.map(r => <li key={r.id}>{r.title}</li>)}
+    </ul>
+  )
+}`}
+/>
+
+## Alternative: Ignored Flag Pattern
+
+<CodeBlock
+  good
+  title="Use a boolean flag to ignore stale responses"
+  code={`function SearchResults({ query }: { query: string }) {
+  const [results, setResults] = useState([])
+
+  useEffect(() => {
+    let ignore = false
+
+    fetch(\`/api/search?q=\${query}\`)
+      .then(res => res.json())
+      .then(data => {
+        if (!ignore) setResults(data)
+      })
+
+    return () => { ignore = true }
+  }, [query])
+
+  return (
+    <ul>
+      {results.map(r => <li key={r.id}>{r.title}</li>)}
+    </ul>
+  )
+}`}
+/>
+
+## Key Takeaway
+
+Always clean up async work in effects. Use `AbortController` (preferred) or an `ignore` flag to prevent stale responses from overwriting fresh data.

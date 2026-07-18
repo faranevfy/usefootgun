@@ -1,0 +1,84 @@
+---
+title: "Cascading Effects — Chain Reaction Re-renders"
+hook: useEffect
+severity: high
+tags: [cascading-effects, derived-state, extra-renders, chain, debugging]
+---
+
+## The Anti-Pattern
+
+<CodeBlock
+  bad
+  title="One effect triggers state, which triggers another effect, which triggers another..."
+  code={`function CheckoutForm({ items }: { items: Item[] }) {
+  const [subtotal, setSubtotal] = useState(0)
+  const [tax, setTax] = useState(0)
+  const [discount, setDiscount] = useState(0)
+  const [total, setTotal] = useState(0)
+
+  // Effect A: compute subtotal → triggers re-render
+  useEffect(() => {
+    setSubtotal(items.reduce((sum, i) => sum + i.price, 0))
+  }, [items])
+
+  // Effect B: depends on subtotal → triggers re-render
+  useEffect(() => {
+    setTax(subtotal * 0.08)
+  }, [subtotal])
+
+  // Effect C: depends on subtotal → triggers re-render
+  useEffect(() => {
+    setDiscount(subtotal > 100 ? 10 : 0)
+  }, [subtotal])
+
+  // Effect D: depends on tax and discount → triggers re-render
+  useEffect(() => {
+    setTotal(subtotal + tax - discount)
+  }, [subtotal, tax, discount])
+
+  return <div>Total: \${total}</div>
+}`}
+/>
+
+## Why It Breaks
+
+A single prop change triggers **4 re-renders** — one for each effect that sets state. The component re-renders after every `setState`, the next effect in the chain runs, and so on.
+
+This creates a waterfall of updates that's nearly impossible to debug. The state graph becomes incomprehensible, and the UI flickers between intermediate values before settling on the final one.
+
+## The Fix
+
+<CodeBlock
+  good
+  title="Derive everything synchronously during render — zero effects, one render"
+  code={`function CheckoutForm({ items }: { items: Item[] }) {
+  // All computed in a single pass — no effects, no cascade
+  const subtotal = items.reduce((sum, i) => sum + i.price, 0)
+  const tax = subtotal * 0.08
+  const discount = subtotal > 100 ? 10 : 0
+  const total = subtotal + tax - discount
+
+  return <div>Total: \${total}</div>
+}`}
+/>
+
+<CodeBlock
+  good
+  title="For expensive derivations, use useMemo"
+  code={`function CheckoutForm({ items }: { items: Item[] }) {
+  const subtotal = useMemo(
+    () => items.reduce((sum, i) => sum + i.price, 0),
+    [items]
+  )
+  // Rest derive from subtotal — cheap enough to compute in render
+  const tax = subtotal * 0.08
+  const discount = subtotal > 100 ? 10 : 0
+  const total = subtotal + tax - discount
+
+  return <div>Total: \${total}</div>
+}`}
+/>
+
+## Key Takeaway
+
+If multiple effects are setting state that other effects depend on, you likely have derived data that belongs in render — not in effects. Use `useMemo` for expensive computations, and compose values during render for everything else.

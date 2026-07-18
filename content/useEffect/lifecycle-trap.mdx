@@ -1,0 +1,84 @@
+---
+title: "The Lifecycle Trap — Thinking in componentDidMount"
+hook: useEffect
+severity: high
+tags: [lifecycle, componentDidMount, mental-model, synchronization, class-components]
+---
+
+## The Anti-Pattern
+
+<CodeBlock
+  bad
+  title="Mapping useEffect to class component lifecycles"
+  code={`function Profile({ userId }: { userId: string }) {
+  const [user, setUser] = useState(null)
+
+  // "componentDidMount"
+  useEffect(() => {
+    analytics.track('profile_mounted')
+  }, [])
+
+  // "componentDidUpdate" for userId
+  useEffect(() => {
+    if (userId) {
+      fetchUser(userId).then(setUser)
+    }
+  }, [userId])
+
+  // "componentWillUnmount" (cleanup)
+  useEffect(() => {
+    const handleScroll = () => { /* ... */ }
+    window.addEventListener('scroll', handleScroll)
+    return () => window.removeEventListener('scroll', handleScroll)
+  }, [])
+
+  return <div>{user?.name}</div>
+}`}
+/>
+
+## Why It Breaks
+
+This mental model — `[]` = mount, `[deps]` = update, cleanup = unmount — is fundamentally wrong. `useEffect` is about **synchronizing** with external systems, not about lifecycle timing.
+
+The trap leads to:
+- Effects that "watch" prop changes and copy them into state (two renders where one would do)
+- Logic scattered across effects instead of colocated in event handlers
+- Empty `[]` effects that break when components remount (route changes, key changes, Suspense)
+
+React's mental model isn't _mount/update/unmount_ — it's _start synchronizing / re-synchronize / stop synchronizing_.
+
+## The Fix
+
+<CodeBlock
+  good
+  title="Think in synchronization, not lifecycles"
+  code={`function Profile({ userId }: { userId: string }) {
+  const [user, setUser] = useState(null)
+
+  // Synchronize user state with the API
+  useEffect(() => {
+    let ignore = false
+    fetchUser(userId).then(u => {
+      if (!ignore) setUser(u)
+    })
+    return () => { ignore = true }
+  }, [userId])
+
+  // Synchronize scrolling behavior with the window
+  useEffect(() => {
+    const handleScroll = () => { /* ... */ }
+    window.addEventListener('scroll', handleScroll)
+    return () => window.removeEventListener('scroll', handleScroll)
+  }, [])
+
+  // For analytics: React Strict Mode will reveal if
+  // this needs cleanup. Modern analytics SDKs handle
+  // deduplication internally.
+
+  return <div>{user?.name}</div>
+}`}
+/>
+
+## Key Takeaway
+
+Stop thinking "on mount" and "on update." Think: "I need to keep this external system in sync with this reactive value." The effect starts syncing, re-syncs when deps change, and stops syncing via cleanup — that's the whole model.

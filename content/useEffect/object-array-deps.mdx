@@ -1,0 +1,70 @@
+---
+title: "Infinite Loop from Object/Array Dependencies"
+hook: useEffect
+severity: critical
+tags: [infinite-loop, object-reference, array-deps, referential-equality]
+---
+
+## The Anti-Pattern
+
+<CodeBlock
+  bad
+  title="Inline object or array as a dependency"
+  code={`function Dashboard() {
+  const [config, setConfig] = useState({ theme: 'dark' })
+
+  useEffect(() => {
+    fetch('/api/track', {
+      method: 'POST',
+      body: JSON.stringify({ theme: config.theme })
+    })
+  }, [config, { analytics: true }]) // New object every render!
+
+  return <div>...</div>
+}`}
+/>
+
+## Why It Breaks
+
+In JavaScript, `{} === {}` is always `false`. Every render creates a brand new object/array reference. When one of these is in a dependency array, the effect sees a "changed" dependency and re-runs.
+
+If the effect sets state (e.g., via a fetch callback), you get: **render → effect → setState → render → effect → ...** — an infinite loop that crashes the browser tab with _"Too many re-renders."_
+
+The same trap occurs when a parent passes an inline object literal as a prop that a child uses in its effect dependencies.
+
+## The Fix
+
+<CodeBlock
+  good
+  title="Use primitive values as dependencies"
+  code={`function Dashboard() {
+  const [config, setConfig] = useState({ theme: 'dark' })
+
+  useEffect(() => {
+    fetch('/api/track', {
+      method: 'POST',
+      body: JSON.stringify({ theme: config.theme })
+    })
+  }, [config.theme]) // Primitive — stable across renders
+
+  return <div>...</div>
+}`}
+/>
+
+<CodeBlock
+  good
+  title="Memoize the object if it must be a dependency"
+  code={`function Parent() {
+  // Stable reference across renders
+  const analyticsConfig = useMemo(
+    () => ({ analytics: true }),
+    []
+  )
+
+  return <Child config={analyticsConfig} />
+}`}
+/>
+
+## Key Takeaway
+
+Dependency arrays compare with `Object.is()`. Objects, arrays, and functions are compared by reference — not by value. Use primitives as dependencies, or stabilize references with `useMemo` and `useCallback`.

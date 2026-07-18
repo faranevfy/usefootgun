@@ -1,0 +1,61 @@
+---
+title: "Async Function as useEffect Callback"
+hook: useEffect
+severity: high
+tags: [async, promise, cleanup, syntax]
+---
+
+## The Anti-Pattern
+
+<CodeBlock
+  bad
+  title="Making the effect callback itself async"
+  code={`function UserProfile({ userId }: { userId: string }) {
+  const [user, setUser] = useState(null)
+
+  useEffect(async () => {
+    const res = await fetch(\`/api/users/\${userId}\`)
+    const data = await res.json()
+    setUser(data)
+    // Returns a Promise, not a cleanup function!
+  }, [userId])
+
+  return <div>{user?.name}</div>
+}`}
+/>
+
+## Why It Breaks
+
+An `async` function always returns a `Promise`. React expects the `useEffect` callback to return either `undefined` or a cleanup function. When it receives a `Promise`, the cleanup semantics break silently.
+
+React can't call your cleanup function because the Promise wraps it. Any teardown logic you intended (like aborting a request, closing a subscription) never runs.
+
+## The Fix
+
+<CodeBlock
+  good
+  title="Define the async function inside, then call it"
+  code={`function UserProfile({ userId }: { userId: string }) {
+  const [user, setUser] = useState(null)
+
+  useEffect(() => {
+    let ignore = false
+
+    async function loadUser() {
+      const res = await fetch(\`/api/users/\${userId}\`)
+      const data = await res.json()
+      if (!ignore) setUser(data)
+    }
+
+    loadUser()
+
+    return () => { ignore = true }
+  }, [userId])
+
+  return <div>{user?.name}</div>
+}`}
+/>
+
+## Key Takeaway
+
+The `useEffect` callback itself cannot be `async`. Define an `async` function *inside* the effect and call it. This lets the synchronous return value be a proper cleanup function.

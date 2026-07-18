@@ -1,0 +1,56 @@
+---
+title: "Event Handler Logic Inside useEffect"
+hook: useEffect
+severity: high
+tags: [event-handler, unnecessary-effect, indirection, you-might-not-need-an-effect]
+---
+
+## The Anti-Pattern
+
+<CodeBlock
+  bad
+  title="Watching a 'submitted' flag instead of calling directly"
+  code={`function Checkout({ items }: { items: CartItem[] }) {
+  const [submitted, setSubmitted] = useState(false)
+
+  const handleSubmit = () => {
+    setSubmitted(true) // Set a flag...
+  }
+
+  useEffect(() => {
+    if (!submitted) return
+    // ...so the effect does the actual work
+    postOrder(items).then(() => {
+      router.push('/confirmation')
+    })
+  }, [submitted, items])
+
+  return <button onClick={handleSubmit}>Place Order</button>
+}`}
+/>
+
+## Why It Breaks
+
+This adds an unnecessary render cycle: click → `setState` → re-render → effect fires → actual logic. The user action is decoupled from its response, making the data flow harder to trace.
+
+It also introduces timing bugs: if `items` changes between the click and the effect execution, the order uses different items than what the user saw on screen. And the second render means the button can briefly re-enable before navigation.
+
+## The Fix
+
+<CodeBlock
+  good
+  title="Do the work directly in the event handler"
+  code={`function Checkout({ items }: { items: CartItem[] }) {
+  const handleSubmit = () => {
+    postOrder(items).then(() => {
+      router.push('/confirmation')
+    })
+  }
+
+  return <button onClick={handleSubmit}>Place Order</button>
+}`}
+/>
+
+## Key Takeaway
+
+If something happens *because* of a specific user action (click, submit, keypress), handle it in the event handler — not in an effect that watches for a state change triggered by that action. Effects are for synchronizing with external systems, not for reacting to your own state.

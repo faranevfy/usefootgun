@@ -1,0 +1,73 @@
+---
+title: "Strict Mode Double-Firing Effects"
+hook: useEffect
+severity: medium
+tags: [strict-mode, react-18, mount, double-invoke, idempotency]
+---
+
+## The Anti-Pattern
+
+<CodeBlock
+  bad
+  title="Assuming an effect with [] runs exactly once"
+  code={`function AnalyticsTracker() {
+  useEffect(() => {
+    analytics.track('page_viewed')
+    // In Strict Mode: fires twice! Double analytics event.
+  }, [])
+
+  return <Dashboard />
+}`}
+/>
+
+<CodeBlock
+  bad
+  title="WebSocket connection without cleanup — duplicated in Strict Mode"
+  code={`function LiveMarket({ symbol }: { symbol: string }) {
+  useEffect(() => {
+    const ws = new WebSocket(\`wss://stream.example.com/\${symbol}\`)
+    ws.onmessage = (e) => setPrice(JSON.parse(e.data))
+    // In Strict Mode: first socket leaks, second one opens
+  }, [symbol])
+
+  return <div>Latest price: {price}</div>
+}`}
+/>
+
+## Why It Breaks
+
+In React 18's Strict Mode (development only), React intentionally **mounts → unmounts → remounts** every component. Effects with `[]` deps run twice. Effects with dependencies run twice on mount, then normally on subsequent changes.
+
+This isn't a bug — it's React surfacing that your effect doesn't have proper cleanup. Effects that aren't idempotent or lack cleanup produce double analytics events, double WebSocket connections, and duplicate data fetches.
+
+## The Fix
+
+<CodeBlock
+  good
+  title="Write idempotent effects with proper cleanup"
+  code={`function AnalyticsTracker({ pageId }: { pageId: string }) {
+  useEffect(() => {
+    analytics.track('page_viewed', { pageId })
+    return () => {
+      // If your analytics SDK supports it
+      analytics.track('page_exited', { pageId })
+    }
+  }, [pageId])
+}
+
+function LiveMarket({ symbol }: { symbol: string }) {
+  useEffect(() => {
+    const ws = new WebSocket(\`wss://stream.example.com/\${symbol}\`)
+    ws.onmessage = (e) => setPrice(JSON.parse(e.data))
+    return () => ws.close() // Teardown the old socket on cleanup
+  }, [symbol])
+}`}
+/>
+
+## Why This Is a Feature, Not a Bug
+
+Strict Mode double-invocation forces you to write robust effects. If your effect works correctly when fired twice consecutively, it works correctly in production (where remounts happen for real — key changes, route transitions, Suspense fallbacks).
+
+## Key Takeaway
+
+Effects should be **idempotent** and always have proper cleanup. Strict Mode exposes missing cleanups by running effects twice. Don't suppress the warning — fix the effect.

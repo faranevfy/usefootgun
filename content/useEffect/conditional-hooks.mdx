@@ -1,0 +1,81 @@
+---
+title: "Conditional useEffect — Rules of Hooks Violation"
+hook: useEffect
+severity: critical
+tags: [rules-of-hooks, conditional, eslint, hook-order, early-return]
+---
+
+## The Anti-Pattern
+
+<CodeBlock
+  bad
+  title="useEffect after a conditional early return"
+  code={`function Dashboard({ user }: { user: User | null }) {
+  if (!user) return <LoginScreen />
+
+  // Hook called after early return — order changes between renders!
+  useEffect(() => {
+    analytics.track('dashboard_viewed', { userId: user.id })
+  }, [user.id])
+
+  return <MainDashboard user={user} />
+}`}
+/>
+
+<CodeBlock
+  bad
+  title="useEffect inside an if block"
+  code={`function FeatureFlag({ flag, children }: Props) {
+  if (flag === 'enabled') {
+    // Hook called conditionally — breaks on next render
+    useEffect(() => {
+      track('feature_enabled')
+    }, [])
+  }
+
+  return <div>{children}</div>
+}`}
+/>
+
+## Why It Breaks
+
+React relies on hooks being called in the **exact same order** on every render. Internally, hooks are stored in a linked list — their position in the call order is their identity.
+
+When a hook is skipped on one render but present on the next, the hook state gets mismatched. The state from `useEffect` gets associated with a different hook, corrupting the entire component's state. This produces unpredictable, hard-to-debug crashes.
+
+The `eslint-plugin-react-hooks` `rules-of-hooks` rule catches this — but only if you haven't suppressed it.
+
+## The Fix
+
+<CodeBlock
+  good
+  title="Move hooks above all conditionals — handle the condition inside"
+  code={`function Dashboard({ user }: { user: User | null }) {
+  // Hooks ALWAYS called, in the same order
+  useEffect(() => {
+    if (!user) return // Handle the condition inside the effect
+    analytics.track('dashboard_viewed', { userId: user.id })
+  }, [user])
+
+  // Early return AFTER all hooks
+  if (!user) return <LoginScreen />
+  return <MainDashboard user={user} />
+}`}
+/>
+
+<CodeBlock
+  good
+  title="Conditional work inside the effect, not around it"
+  code={`function FeatureFlag({ flag, children }: Props) {
+  useEffect(() => {
+    if (flag !== 'enabled') return
+    track('feature_enabled')
+  }, [flag])
+
+  return <div>{children}</div>
+}`}
+/>
+
+## Key Takeaway
+
+Hooks must be called unconditionally at the top level of your component. All `if`/`return`/`for` logic goes *inside* the hook callback, never around the hook call itself. Every render must call the same hooks in the same order.

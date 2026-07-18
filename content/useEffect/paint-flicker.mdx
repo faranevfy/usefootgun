@@ -1,0 +1,75 @@
+---
+title: "useEffect vs useLayoutEffect — Paint Flicker"
+hook: useEffect
+severity: high
+tags: [useLayoutEffect, flicker, paint, dom-measurement, layout-shift]
+---
+
+## The Anti-Pattern
+
+<CodeBlock
+  bad
+  title="Measuring DOM in useEffect causes visible flicker"
+  code={`function Tooltip({ anchorRef, content }: Props) {
+  const [pos, setPos] = useState({ top: 0, left: 0 })
+
+  useEffect(() => {
+    const rect = anchorRef.current!.getBoundingClientRect()
+    setPos({
+      top: rect.bottom + 8,
+      left: rect.left,
+    })
+    // Flicker: tooltip paints at (0,0), then jumps to correct position
+  }, [anchorRef])
+
+  return (
+    <div className="tooltip" style={{ top: pos.top, left: pos.left }}>
+      {content}
+    </div>
+  )
+}`}
+/>
+
+## Why It Breaks
+
+`useEffect` runs **after** the browser paints. The component renders with `pos = { top: 0, left: 0 }`, paints to the screen, then the effect runs and updates `pos`. React re-renders and paints again — the user sees the tooltip jump from `(0, 0)` to its correct position.
+
+This creates **layout shift** and a jarring flicker. For any DOM measurement or visual adjustment that must happen before paint, `useEffect` is the wrong tool.
+
+## The Fix
+
+<CodeBlock
+  good
+  title="Use useLayoutEffect — runs synchronously before paint"
+  code={`import { useLayoutEffect } from 'react'
+
+function Tooltip({ anchorRef, content }: Props) {
+  const [pos, setPos] = useState({ top: 0, left: 0 })
+
+  useLayoutEffect(() => {
+    const rect = anchorRef.current!.getBoundingClientRect()
+    setPos({
+      top: rect.bottom + 8,
+      left: rect.left,
+    })
+    // Position is set BEFORE paint — no flicker!
+  }, [anchorRef])
+
+  return (
+    <div className="tooltip" style={{ top: pos.top, left: pos.left }}>
+      {content}
+    </div>
+  )
+}`}
+/>
+
+## When to Use Each
+
+| Hook | When |
+|------|------|
+| `useEffect` | Data fetching, subscriptions, logging — anything that doesn't affect the current paint |
+| `useLayoutEffect` | DOM measurement (`getBoundingClientRect`), scroll position restoration, visual adjustments before paint |
+
+## Key Takeaway
+
+`useEffect` runs after paint, `useLayoutEffect` runs before paint. If your effect changes visible DOM that the user would see in a "before" state, switch to `useLayoutEffect` to avoid flicker.
